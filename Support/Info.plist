@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key><string>NotchStats</string>
+    <key>CFBundleExecutable</key><string>NotchStats</string>
+    <key>CFBundleIdentifier</key><string>com.notchtrade.notchstats</string>
+    <key>CFBundleName</key><string>NotchStats</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>dev</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSExceptionDomains</key>
+        <dict>
+            <key>music.126.net</key>
+            <dict>
+                <key>NSExceptionAllowsInsecureHTTPLoads</key><true/>
+                <key>NSIncludesSubdomains</key><true/>
+            </dict>
+        </dict>
+    </dict>
+    <key>NSCalendarsUsageDescription</key><string>Read today's calendar events to show them in NotchStats.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>Read today's calendar events to show them in NotchStats.</string>
+    <key>NSRemindersUsageDescription</key><string>Read incomplete reminders to show them in NotchStats.</string>
+    <key>NSRemindersFullAccessUsageDescription</key><string>Read incomplete reminders to show them in NotchStats.</string>
+</dict>
+</plist>
