@@ -10083,6 +10083,287 @@ final class MarqueeView: NSView {
     }
 }
 
+// MARK: - 小恐龙跳仙人掌（刘海板插件 12）
+private struct DinoObstacle {
+    var x: CGFloat
+    let w: CGFloat
+    let h: CGFloat
+}
+
+final class DinoGameView: NSView {
+    private enum GameState { case ready, running, over }
+    private var state: GameState = .ready
+    private var active = false
+    private var timer: Timer?
+    private var lastTime: CFTimeInterval = CACurrentMediaTime()
+    private var stars: [(x: CGFloat, y: CGFloat, r: CGFloat)] = []
+
+    private let dinoX: CGFloat = 54
+    private let dinoW: CGFloat = 36
+    private let dinoH: CGFloat = 38
+    private var dinoHeight: CGFloat = 0
+    private var dinoVY: CGFloat = 0
+    private var legPhase: CGFloat = 0
+
+    private var obstacles: [DinoObstacle] = []
+    private var speed: CGFloat = 280
+    private var distance: CGFloat = 0
+    private var score = 0
+    private var highScore = UserDefaults.standard.integer(forKey: "notchstats.dinoHighScore")
+    private var spawnDist: CGFloat = 0
+    private var nextGap: CGFloat = 260
+    private var groundOffset: CGFloat = 0
+    private var cloudOffset: CGFloat = 0
+    private var overAt: CFTimeInterval = 0
+    private let groundInset: CGFloat = 64
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private var groundY: CGFloat { bounds.height - groundInset }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.cornerRadius = 12
+        layer?.masksToBounds = true
+        layer?.backgroundColor = NSColor(calibratedRed: 0.035, green: 0.048, blue: 0.07, alpha: 1).cgColor
+        // 固定星星，避免每帧随机闪烁
+        var seed: UInt64 = 0x9E3779B97F4A7C15
+        func rnd() -> CGFloat {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return CGFloat((seed >> 33) & 0xFFFF) / 65535.0
+        }
+        for _ in 0..<26 {
+            stars.append((x: rnd() * 390 + 8, y: rnd() * 170 + 8, r: rnd() * 1.2 + 0.5))
+        }
+        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    deinit { timer?.invalidate() }
+
+    func setActive(_ on: Bool) {
+        active = on
+        lastTime = CACurrentMediaTime()
+        if on { needsDisplay = true }
+    }
+
+    private func resetRun() {
+        state = .ready
+        obstacles = []
+        speed = 280
+        distance = 0
+        score = 0
+        dinoHeight = 0
+        dinoVY = 0
+        spawnDist = 0
+        nextGap = 260
+        groundOffset = 0
+        overAt = 0
+    }
+
+    func jumpOrStart() {
+        window?.makeKey()
+        let now = CACurrentMediaTime()
+        if state == .over {
+            guard now - overAt > 0.35 else { return }
+            resetRun()
+            state = .running
+            dinoVY = 770
+            return
+        }
+        if state == .ready {
+            resetRun()
+            state = .running
+            dinoVY = 770
+            return
+        }
+        if state == .running, dinoHeight <= 0.5 {
+            dinoVY = 770
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        jumpOrStart()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 49 || event.keyCode == 126 { jumpOrStart() } else { super.keyDown(with: event) }
+    }
+
+    private func tick() {
+        guard active, let w = window, w.isVisible else { return }
+        let now = CACurrentMediaTime()
+        let dt = max(0.001, min(0.04, CGFloat(now - lastTime)))
+        lastTime = now
+        if state == .running {
+            speed = min(760, 280 + CGFloat(score) * 0.12)
+            distance += speed * dt
+            groundOffset += speed * dt
+            cloudOffset += speed * 0.10 * dt
+            legPhase += dt * 13
+            // 跳跃
+            if dinoHeight > 0 || dinoVY > 0 {
+                dinoHeight += dinoVY * dt
+                dinoVY -= 2100 * dt
+                if dinoHeight <= 0 { dinoHeight = 0; dinoVY = 0 }
+            }
+            // 障碍
+            for i in obstacles.indices { obstacles[i].x -= speed * dt }
+            obstacles.removeAll { $0.x + $0.w < -20 }
+            spawnDist += speed * dt
+            if spawnDist >= nextGap {
+                let h = CGFloat.random(in: 34...58)
+                let w = CGFloat.random(in: 18...30)
+                obstacles.append(DinoObstacle(x: bounds.width + 18, w: w, h: h))
+                spawnDist = 0
+                nextGap = max(215, speed * 0.52) + CGFloat.random(in: 40...150)
+            }
+            score = Int(distance / 11)
+            // 碰撞（留一点宽容）
+            let dr = NSRect(x: dinoX + 7, y: groundY - dinoH - dinoHeight + 4, width: dinoW - 14, height: dinoH - 7)
+            for o in obstacles {
+                let or = NSRect(x: o.x + 3, y: groundY - o.h + 2, width: o.w - 6, height: o.h - 4)
+                if dr.intersects(or) {
+                    state = .over
+                    overAt = now
+                    if score > highScore {
+                        highScore = score
+                        UserDefaults.standard.set(highScore, forKey: "notchstats.dinoHighScore")
+                    }
+                    break
+                }
+            }
+        }
+        needsDisplay = true
+    }
+
+    private func text(_ s: String, at p: NSPoint, size: CGFloat, weight: NSFont.Weight = .semibold, color: NSColor, align: NSTextAlignment = .left) {
+        let para = NSMutableParagraphStyle(); para.alignment = align
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight), .foregroundColor: color, .paragraphStyle: para]
+        let str = s as NSString
+        let sz = str.size(withAttributes: attrs)
+        var pt = p
+        if align == .center { pt.x -= sz.width / 2 }
+        if align == .right { pt.x -= sz.width }
+        str.draw(at: pt, withAttributes: attrs)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let w = bounds.width, h = bounds.height
+        // 背景
+        let bg = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12)
+        NSColor(calibratedRed: 0.035, green: 0.048, blue: 0.07, alpha: 1).setFill(); bg.fill()
+        ctx.saveGState(); bg.addClip()
+        // 星星 + 月亮
+        for s in stars {
+            NSColor.white.withAlphaComponent(0.28).setFill()
+            NSBezierPath(ovalIn: NSRect(x: s.x - s.r, y: s.y - s.r, width: s.r * 2, height: s.r * 2)).fill()
+        }
+        NSColor(calibratedRed: 0.92, green: 0.88, blue: 0.68, alpha: 0.88).setFill()
+        NSBezierPath(ovalIn: NSRect(x: w - 78, y: 34, width: 34, height: 34)).fill()
+        NSColor(calibratedRed: 0.035, green: 0.048, blue: 0.07, alpha: 1).setFill()
+        NSBezierPath(ovalIn: NSRect(x: w - 67, y: 30, width: 30, height: 30)).fill()
+        // 云：慢速移动
+        let cloudShift = cloudOffset.truncatingRemainder(dividingBy: w + 120)
+        for (i, base) in [CGFloat(60), CGFloat(220), CGFloat(330)].enumerated() {
+            var cx = base - cloudShift
+            if cx < -80 { cx += w + 160 }
+            let cy: CGFloat = 72 + CGFloat(i % 2) * 28
+            NSColor.white.withAlphaComponent(0.07).setFill()
+            NSBezierPath(ovalIn: NSRect(x: cx, y: cy, width: 56, height: 18)).fill()
+            NSBezierPath(ovalIn: NSRect(x: cx + 16, y: cy - 9, width: 34, height: 22)).fill()
+        }
+        // 地面
+        NSColor.white.withAlphaComponent(0.17).setStroke()
+        let gl = NSBezierPath(); gl.move(to: NSPoint(x: 0, y: groundY)); gl.line(to: NSPoint(x: w, y: groundY)); gl.lineWidth = 1; gl.stroke()
+        let dash = groundOffset.truncatingRemainder(dividingBy: 52)
+        NSColor.white.withAlphaComponent(0.22).setStroke()
+        var gx = -dash
+        while gx < w {
+            let p = NSBezierPath(); p.move(to: NSPoint(x: gx, y: groundY + 9)); p.line(to: NSPoint(x: gx + 22, y: groundY + 9)); p.lineWidth = 1.2; p.stroke()
+            gx += 52
+        }
+        NSColor.white.withAlphaComponent(0.18).setFill()
+        let pebble = (groundOffset * 0.55).truncatingRemainder(dividingBy: 74)
+        for (i, base) in [CGFloat(40), CGFloat(170), CGFloat(300)].enumerated() {
+            var px = base - pebble
+            if px < -10 { px += w + 20 }
+            NSBezierPath(ovalIn: NSRect(x: px, y: groundY + 18 + CGFloat(i % 2) * 4, width: 3, height: 2)).fill()
+        }
+        // 障碍仙人掌
+        for o in obstacles {
+            let green = NSColor(calibratedRed: 0.37, green: 0.80, blue: 0.50, alpha: 1)
+            let dark = NSColor(calibratedRed: 0.10, green: 0.34, blue: 0.21, alpha: 1)
+            let bx = o.x + o.w * 0.30
+            let body = NSBezierPath(roundedRect: NSRect(x: bx, y: groundY - o.h, width: o.w * 0.40, height: o.h), xRadius: 4, yRadius: 4)
+            green.setFill(); body.fill()
+            dark.withAlphaComponent(0.55).setStroke(); body.lineWidth = 1; body.stroke()
+            let armH = o.h * 0.34
+            let left = NSBezierPath(roundedRect: NSRect(x: o.x + o.w * 0.06, y: groundY - o.h * 0.62, width: o.w * 0.28, height: armH), xRadius: 3, yRadius: 3)
+            green.setFill(); left.fill(); dark.withAlphaComponent(0.55).setStroke(); left.lineWidth = 1; left.stroke()
+            let right = NSBezierPath(roundedRect: NSRect(x: o.x + o.w * 0.64, y: groundY - o.h * 0.70, width: o.w * 0.28, height: armH), xRadius: 3, yRadius: 3)
+            green.setFill(); right.fill(); dark.withAlphaComponent(0.55).setStroke(); right.lineWidth = 1; right.stroke()
+            // 小刺
+            NSColor.white.withAlphaComponent(0.28).setStroke()
+            let sp = NSBezierPath(); sp.move(to: NSPoint(x: bx + 3, y: groundY - o.h + 9)); sp.line(to: NSPoint(x: bx - 3, y: groundY - o.h + 6)); sp.move(to: NSPoint(x: bx + o.w * 0.4 - 3, y: groundY - o.h + 15)); sp.line(to: NSPoint(x: bx + o.w * 0.4 + 3, y: groundY - o.h + 12)); sp.lineWidth = 1; sp.stroke()
+        }
+        // 小恐龙
+        let baseY = groundY - dinoH - dinoHeight
+        let x = dinoX
+        let dinoColor = NSColor(calibratedRed: 0.82, green: 0.96, blue: 0.88, alpha: 1)
+        let outline = NSColor(calibratedRed: 0.08, green: 0.14, blue: 0.14, alpha: 1)
+        // 尾巴
+        let tail = NSBezierPath(); tail.move(to: NSPoint(x: x + 9, y: baseY + 20)); tail.line(to: NSPoint(x: x - 5, y: baseY + 26)); tail.line(to: NSPoint(x: x + 7, y: baseY + 31)); tail.close()
+        dinoColor.setFill(); tail.fill(); outline.withAlphaComponent(0.6).setStroke(); tail.lineWidth = 1; tail.stroke()
+        // 身体 + 头
+        let body = NSBezierPath(roundedRect: NSRect(x: x + 6, y: baseY + 14, width: 22, height: 17), xRadius: 6, yRadius: 6)
+        dinoColor.setFill(); body.fill(); outline.withAlphaComponent(0.55).setStroke(); body.lineWidth = 1; body.stroke()
+        let head = NSBezierPath(roundedRect: NSRect(x: x + 21, y: baseY + 3, width: 17, height: 16), xRadius: 6, yRadius: 6)
+        dinoColor.setFill(); head.fill(); outline.withAlphaComponent(0.55).setStroke(); head.lineWidth = 1; head.stroke()
+        let snout = NSBezierPath(roundedRect: NSRect(x: x + 34, y: baseY + 10, width: 8, height: 6), xRadius: 2, yRadius: 2)
+        dinoColor.setFill(); snout.fill(); outline.withAlphaComponent(0.55).setStroke(); snout.lineWidth = 1; snout.stroke()
+        // 眼睛
+        NSColor(calibratedRed: 0.04, green: 0.07, blue: 0.08, alpha: 1).setFill()
+        NSBezierPath(ovalIn: NSRect(x: x + 29, y: baseY + 8, width: 3, height: 3)).fill()
+        // 腿（跑步时交替）
+        let lift1: CGFloat = state == .running ? (sin(legPhase) > 0 ? 2.0 : 0.0) : 0
+        let lift2: CGFloat = state == .running ? (sin(legPhase) > 0 ? 0.0 : 2.0) : 0
+        for (lx, lift) in [(x + 11, lift1), (x + 21, lift2)] {
+            let leg = NSBezierPath(roundedRect: NSRect(x: lx, y: baseY + 30 - lift, width: 5, height: 8), xRadius: 2, yRadius: 2)
+            dinoColor.setFill(); leg.fill(); outline.withAlphaComponent(0.5).setStroke(); leg.lineWidth = 0.8; leg.stroke()
+        }
+        // 顶部标题与分数
+        text("小恐龙 · 跳仙人掌", at: NSPoint(x: 14, y: 12), size: 9.5, weight: .bold, color: NSColor.white.withAlphaComponent(0.62))
+        let sc = String(format: "HI %05d   %05d", highScore, score)
+        text(sc, at: NSPoint(x: w - 14, y: 11), size: 10.5, weight: .bold, color: NSColor.white.withAlphaComponent(0.82), align: .right)
+        // 底部提示
+        text("空格 / ↑ / 点击 跳跃", at: NSPoint(x: w / 2, y: h - 26), size: 9, weight: .medium, color: NSColor.white.withAlphaComponent(0.35), align: .center)
+        // 遮罩
+        if state != .running {
+            let box = NSBezierPath(roundedRect: NSRect(x: 74, y: 112, width: w - 148, height: 132), xRadius: 12, yRadius: 12)
+            NSColor(calibratedRed: 0.02, green: 0.03, blue: 0.045, alpha: 0.86).setFill(); box.fill()
+            NSColor.white.withAlphaComponent(0.10).setStroke(); box.lineWidth = 0.8; box.stroke()
+            if state == .ready {
+                text("准备好了吗？", at: NSPoint(x: w / 2, y: 136), size: 17, weight: .bold, color: .white, align: .center)
+                text("按 空格 / 点击 开始，跳过仙人掌", at: NSPoint(x: w / 2, y: 170), size: 10, weight: .medium, color: NSColor.white.withAlphaComponent(0.62), align: .center)
+                text("跑得越远，速度越快", at: NSPoint(x: w / 2, y: 196), size: 9, weight: .regular, color: NSColor.white.withAlphaComponent(0.38), align: .center)
+            } else {
+                text("撞到仙人掌了！", at: NSPoint(x: w / 2, y: 134), size: 17, weight: .bold, color: .white, align: .center)
+                text("本局 \(score) 分 · 最高 \(highScore) 分", at: NSPoint(x: w / 2, y: 168), size: 10, weight: .medium, color: NSColor.white.withAlphaComponent(0.72), align: .center)
+                text("按 空格 / 点击 重开", at: NSPoint(x: w / 2, y: 196), size: 9, weight: .regular, color: NSColor.white.withAlphaComponent(0.45), align: .center)
+            }
+        }
+        ctx.restoreGState()
+    }
+}
+
+
 // MARK: - 扩展中心相关（进程 Top / 剪贴板 / 日程 / 提醒）
 final class ClipboardHistoryStore {
     static let shared = ClipboardHistoryStore()
@@ -13613,6 +13894,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var page9: NSView!
     var page10: NSView!
     var page11: NSView!
+    var page12: NSView!
+    var dinoGameView: DinoGameView!
     var impactView: AIImpactView!
     var r1View: R1View!
     var chanView: ChanView!
@@ -13727,6 +14010,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var scrollMonitor: Any?
     var localScrollMonitor: Any?
     var localClickMonitor: Any?
+    var dinoKeyMonitor: Any?
     var batteryPct = 0
     var batteryCharging = false
     var batteryText = "电池"
@@ -13948,6 +14232,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return nil
         }
         // 本地监听：双击雪堆/雪花清除积雪
+        // 小恐龙：空格 / ↑ 跳跃或重开（只在游戏页消费按键）
+        dinoKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            guard let self = self, self.panel.isVisible, !self.isCompact, self.page == 11 else { return event }
+            if event.keyCode == 49 || event.keyCode == 126 {
+                self.dinoGameView?.jumpOrStart()
+                return nil
+            }
+            return event
+        }
         localClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
             guard let self = self, self.panel.isVisible, event.window === self.panel, event.clickCount == 2,
                   let wv = self.weatherView else { return event }
@@ -14071,6 +14364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         page9 = NSView(frame: NSRect(x: 3440, y: 0, width: 430, height: 466))
         page10 = NSView(frame: NSRect(x: 3870, y: 0, width: 430, height: 466))
         page11 = NSView(frame: NSRect(x: 4300, y: 0, width: 430, height: 466))
+        page12 = NSView(frame: NSRect(x: 4730, y: 0, width: 430, height: 466))
         pageClip.addSubview(page1)
         pageClip.addSubview(page2)
         pageClip.addSubview(page3)
@@ -14082,7 +14376,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pageClip.addSubview(page9)
         pageClip.addSubview(page10)
         pageClip.addSubview(page11)
-        [page1, page2, page3, page4, page5, page6, page7, page8, page9, page10, page11].forEach { v in
+        pageClip.addSubview(page12)
+        [page1, page2, page3, page4, page5, page6, page7, page8, page9, page10, page11, page12].forEach { v in
             v?.wantsLayer = true
             v?.layer?.backgroundColor = NSColor.clear.cgColor
         }
@@ -14142,6 +14437,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.launchNotchTrade(symbol: self.chanView.currentSymbol, interval: self.chanView.currentInterval)
         }
         page11.addSubview(chanView)
+        dinoGameView = DinoGameView(frame: NSRect(x: 12, y: 12, width: 406, height: 404))
+        page12.addSubview(dinoGameView)
 
         progressView = ProgressView(frame: NSRect(x: 12, y: 438, width: 406, height: 26))
         page1.addSubview(progressView)
@@ -14232,7 +14529,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ("globe", "AI 影响（第 9 页）", #selector(showImpactPage)),
             ("bolt.fill", "R1 纸面（第 10 页）", #selector(showR1Page)),
             ("chart.xyaxis.line", "缠论结构（第 11 页）", #selector(showChanPage)),
-            ("flame.fill", "BTC 盘口热力图（在 NotchTrade 打开）", #selector(openBTCHeatmap))
+            ("flame.fill", "BTC 盘口热力图（在 NotchTrade 打开）", #selector(openBTCHeatmap)),
+            ("gamecontroller.fill", "小恐龙（跳仙人掌）", #selector(showDinoPage))
         ]
         var built: [NSButton] = []
         for (i, spec) in dockButtons.enumerated() {
@@ -14325,6 +14623,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showImpactPage() { setPage(8) }
     @objc func showR1Page() { setPage(9) }
     @objc func showChanPage() { setPage(10) }
+    @objc func showDinoPage() { setPage(11) }
 
     @objc func toggleSwipeInverted() {
         swipeInverted.toggle()
@@ -14781,8 +15080,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func applyPageFrames() {
-        guard page1 != nil, page11 != nil else { return }
-        let pages = [page1!, page2!, page3!, page4!, page5!, page6!, page7!, page8!, page9!, page10!, page11!]
+        guard page1 != nil, page12 != nil else { return }
+        let pages = [page1!, page2!, page3!, page4!, page5!, page6!, page7!, page8!, page9!, page10!, page11!, page12!]
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (i, v) in pages.enumerated() {
@@ -15007,7 +15306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func setPage(_ p: Int, animated: Bool = true) {
-        guard p >= 0, p <= 10 else { return }
+        guard p >= 0, p <= 11 else { return }
         if lockOverlay != nil {
             if BiometricLock.shared.isLocked(for: p) {
                 pendingLockPage = p
@@ -15029,6 +15328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if p == page { return }
         let old = page
         page = p
+        dinoGameView?.setActive(p == 11)
         if old != page { triggerPageEffects(p) }
         updateDots()
         updateTodaySummary()
@@ -15181,7 +15481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if now < switchLockUntil { return }
             if abs(dx) < abs(dy) * 1.15 { return }
             let forward = swipeInverted ? (dx > 0) : (dx < 0)
-            let target = forward ? min(10, page + 1) : max(0, page - 1)
+            let target = forward ? min(11, page + 1) : max(0, page - 1)
             if target != page {
                 switchLockUntil = now.addingTimeInterval(0.12)
                 beginGhosts(startPage: page, direction: target > page ? 1 : -1)
@@ -15249,7 +15549,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let delta = swipeInverted ? dx : -dx
             let raw = pageOffset + delta
             let lower = CGFloat(max(0, gestureStartPage - 1)) * 430
-            let upper = CGFloat(min(10, gestureStartPage + 1)) * 430
+            let upper = CGFloat(min(11, gestureStartPage + 1)) * 430
             if raw < lower { pageOffset = lower + (raw - lower) * 0.35 }
             else if raw > upper { pageOffset = upper + (raw - upper) * 0.35 }
             else { pageOffset = raw }
@@ -15276,7 +15576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let projected = pageOffset + gestureVelocity * 0.14
                 let threshold: CGFloat = 120
                 var target = gestureStartPage
-                if projected > base + threshold { target = min(10, gestureStartPage + 1) }
+                if projected > base + threshold { target = min(11, gestureStartPage + 1) }
                 else if projected < base - threshold { target = max(0, gestureStartPage - 1) }
                 let old = page
                 page = target

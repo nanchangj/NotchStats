@@ -14,6 +14,7 @@ A macOS **notch dashboard** built with AppKit + Swift: hover the top-center notc
 - **AI News**: aggregated headlines with in-panel Chinese summaries / translation, search and categories.
 - **AI Learning**: 20-part AI curriculum, prompts, quizzes, spaced review, daily report.
 - **Focus**: Pomodoro, custom countdowns, progress bar, scrolling quotes (long-text friendly, no character limit).
+- **Dino Runner**: 13th plugin icon in the notch dock; jump over cacti with Space / ↑ / click, speed ramps with score, high score stored locally.
 - **Music**: local audio files / folders and NetEase Cloud Music online search (VIP/copyright tracks may be unavailable).
 - **GitHub Discover**: weekly hot projects and categories; optional `GITHUB_TOKEN` for higher rate limits.
 - **AI Impact Atlas / Info Gap**: macro & AI-impact notes and a weekly information-gap journal.
