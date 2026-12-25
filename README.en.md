@@ -6,6 +6,8 @@ A macOS **notch dashboard** built with AppKit + Swift: hover the top-center notc
 
 > Single-file Swift app (`main.swift`, ~800 KB). No Electron, no third-party packages. Built for macOS 13+.
 
+![NotchStats dino plugin](docs/notch-dino.png)
+
 ## Features
 
 - **Notch-attached panel**: hover to open, liquid grow/shrink animation, attached under the notch; no persistent capsule.

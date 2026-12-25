@@ -6,6 +6,8 @@
 
 > 单文件 Swift 应用（`main.swift`，约 800 KB），不依赖 Electron，不依赖第三方包，支持 macOS 13+。
 
+![NotchStats 小恐龙插件](docs/notch-dino.png)
+
 ## 功能
 
 - **刘海悬浮面板**：悬停在刘海展开、液态拉伸/收缩动画，贴合刘海下方，不常驻胶囊。
